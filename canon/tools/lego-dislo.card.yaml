@@ -1,0 +1,53 @@
+# TOOL CARD — lego-dislo
+# Ships in the LEGO-TOOLS repo (dislo/ subdir) but gets its own card (distinct
+# purpose), like afc. The repo's own one-page reference is dislo/TOOLCARD.md;
+# this card is the pilot's contract and points there for the full schema.
+
+id:            lego-dislo
+purpose:       insert one or many dislocations into an atomistic configuration (up to ~1e8 atoms) by adding the ANISOTROPIC elastic displacement field (sextic / Stroh method, Hirth & Lothe); OpenMP C port of the user's 2005 Fortran Disloelast, driven by a small YAML card (Cij, box orientation, per dislocation: point, line, Burgers vector, glide normal)
+owner:         external                  # the user's own code; added to LEGO-TOOLS 2026-09-03; card added 2026-11-27
+upstream:      https://github.com/__GH__/LEGO-TOOLS  (dislo/; local clone <DEVEL_ROOT>/LEGO-TOOLS)
+
+run_where:     large-data->cluster      # big cells on the cluster (OpenMP, inside a Slurm job); `--solve-only` and small cells fine on the Mac
+
+exec:
+  mac:         "lego-dislo [--in-format=..] [--out-format=lammps|lammps-dump|imd] [--threads=N] [--report=<name>.report] <card.yaml> <input> <output>;  lego-dislo --solve-only <card.yaml>  (build: make dislo in the repo; whether it is installed to ~/bin on Mac AND cmmg: CONFIRM with `which lego-dislo` before the first use)"
+  cluster:     "same invocation inside a Slurm job (export OMP_NUM_THREADS=<cores>); never on a login node for big cells"
+  python:      "from legodislo import Material, Dislocation, insert_dislocations  (stdlib-only, dislo/python/legodislo); CLI twin: python -m legodislo CARD INPUT OUTPUT"
+
+inputs:        |
+  Card (flat two-level YAML subset, no tabs/anchors; full schema in
+  <DEVEL_ROOT>/LEGO-TOOLS/dislo/TOOLCARD.md):
+    material: {name, lattice_parameter (A), cij: {cubic: {c11, c12, c44}} or full 6x6 Voigt (GPa, crystal frame)}
+    box_orientation: {x, y, z}   # Miller directions, orthogonal, right-handed (z = x cross y)
+    dislocations: list of {point (A, box coords), line, burgers_direction, burgers_magnitude
+                  (units of a0), glide_normal (perpendicular to line), cut_angle (deg, optional)}
+  Atoms: LAMMPS data / LAMMPS dump / IMD, gzip transparent, auto-detected.
+
+outputs:       |
+  The displaced configuration (default LAMMPS data; box bounds UNCHANGED).
+  Report on stdout (and --report): sextic roots P_n, F_k/G_k matrices, energy
+  factor K (K_GPa, K_b2_over_4pi_J_per_m) per dislocation -- keep the report
+  next to the cell (descriptive name) as its provenance.
+
+version:       LEGO-TOOLS git HEAD ad8a3c2 (2026-10-07); lego-dislo merged 2026-09-03 (28ccbb4), validated against the 2005 Disloelast golden outputs (dislo/README.md)
+last_verified: 2026-11-27 against dislo/TOOLCARD.md + the repo README section `lego-dislo` (not a live run)
+
+gotchas:       |
+  - Linear superposition, NO periodic-image corrections: a dislocation in a
+    periodic cell needs a dipole/quadrupole arrangement or the box/period
+    correction of the LEGO-TOOLS example fcc-Ni-single-dislocation-pps
+    (Lx' = L0 - b_e/2, y-offset +-b_s/2; `lego-change-box` (header only) and
+    LAMMPS `change_box xy` cannot do that step). Read that example's README
+    before building single-dislocation cells.
+  - Box bounds are left unchanged: cut/shift afterwards with lego-cut /
+    lego-shift (and the lego-cut -1e-6 lower-bound gotcha on lego-tools).
+  - `glide_normal . line = 0` and orthogonal, right-handed box axes are
+    enforced (1e-8).
+  - The branch cut lies in the half-plane at cut_angle from +X = glide_normal
+    x line; atoms exactly on the cut belong to its lower side.
+  - Sign of b relative to xi: the card fixes both explicitly -- quote them as
+    a pair in every figure (preferences.md "Plot defaults"); DXA's LH/SF result
+    on the relaxed cell is the cross-check.
+  - Cij must be the POTENTIAL's own elastic constants (at the simulation T if
+    the cell is used at T), not experimental ones.

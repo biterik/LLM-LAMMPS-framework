@@ -451,6 +451,11 @@ grep -n 'variable .* equal .*[fc]_' <input>.in   # each: is the fix/compute stil
 ```
 (2026-09-23, RE-ON-CLIMB thread 01 run 02 draft. Merged 2026-09-27.)
 
+Extension (2026-11-02): the same holds for a VARIABLE that wraps the fix --
+`variable mc_att equal f_SWAP[1]` used in `$(v_mc_att)` four phases after
+`unfix SWAP` (Cu-AT-DISLOCS thread 02 probes 22932987-90). Capture with
+`variable X_final equal $(v_X)` before the unfix. Lint candidate (§4).
+
 ### 1.22 Distinct seeds for every random-selection command
 
 Never pass the same RNG seed to two selection commands in one input
@@ -465,6 +470,8 @@ a group that excludes it.
 grep -no 'random [0-9]* [^ ]*\|seed [^ ]*\|create [0-9.]* [^ ]*' <input>.in | sort | uniq -d   # any repeated seed = fail
 ```
 (2026-09-23, RE-ON-CLIMB thread 02 Re-site map. Merged 2026-09-27.)
+Chunked MC runs (a new `lmp` per chunk from a restart) are the same trap in
+time: see 1.30 / L52.
 
 ### 1.23 Starting from a relaxed single-element cell: extra atom types and an atom map
 
@@ -490,6 +497,14 @@ the reverse direction (probe passed, production failed). Any `fix ave/time`
 whose value is CONSUMED -- by `$()`, a variable, `change_box`, a RESULT line --
 must (a) be preceded by `reset_timestep 0` at the start of its phase (unless a
 gcmc-like fix is defined, L37), with Nfreq = phase length = Nevery*Nrepeat;
+**Amended 2026-11-02:** (a) as written fails whenever a run-long `fix print`
+/ `ave/time` / `dump` is defined ("Cannot reset timestep with a time-dependent
+fix defined", Cu-AT-DISLOCS thread 01 probes 22932983-86) -- i.e. always under
+the per-step-stream preference. Default form is ALIGNMENT: the consumed window
+starts at a multiple of its own Nfreq (settle length = window length, or pad
+the preceding phase); `reset_timestep` only if no time-dependent fix exists.
+Lint: `reset_timestep` after a not-yet-unfixed `fix ... print|ave/time|ave/chunk`
+= FAIL.
 (b) be followed by an in-input plausibility guard that `quit 1`s on 0 or
 out-of-range; (c) be probed with counts that keep production's ratios
 (NEQUIL/NSAMPLE, NFREQ/NSAMPLE), not arbitrary 10-step phases. A fix defined
@@ -562,6 +577,13 @@ Re-cloud path. Merged 2026-09-27.)
   swap.
 - `min()` in an equal-style variable is a vector special function ("Invalid
   special function min()"); use `(a<b)*a+(a>=b)*b` or a ternary.
+  Same for `max()` (Nb-Au thread 02 probes, `c_A/max(c_B,1)`); a guarded
+  denominator is `(c_B+(c_B<0.5))`. Lint candidate (§4).
+- SGC isotherms of ORDERING or clustering alloys (Ni-Nb: Ni8Nb, gamma'', delta
+  are fcc superstructures) carry a solute-solute neighbour count next to x
+  (coord/atom on type 2, 1st + 2nd shell); the dilute branch ends at
+  x >= 0.05 OR n1 + n2 > max(0.3, 3 x 18 x), not only at a jump in x
+  (Nb-Au 2026-10-08; merged 2026-11-02).
 (2026-09-24, RE-ON-CLIMB thread 04 MC/MD Re-cloud draft. Merged 2026-09-27.)
 
 ### 1.29 No net momentum, ever (L51)
@@ -609,6 +631,38 @@ its last. Lint: `canon/templates/lint-lammps-input.sh` (hard gate).
 (the user 2026-10-05, after RE-ON-CLIMB v2 E2/F2 drifted rigidly by 0.3-0.6 m/s
 for 15 ns; merges inbox item 2026-09-30.)
 
+### 1.30 Chunked MC/MD: a new random stream per chunk and per rank (L52)
+
+- Chunk inputs that re-create an MC fix after `read_restart` take a per-chunk
+  seed, `variable SEED equal <base>+floor(step/1000)`, and use `${SEED}`;
+  never a literal. Alternative: keep the fix defined at `write_restart`
+  (restores the RNG; same rank count and timestep on resubmission).
+- MC runs use only the patched binary (`lmp_mcsites_v13_cmmg`); the submit
+  script carries the RNG-BUG GUARD (style/shell.md 7e) and refuses a chunk
+  input without the SEED line.
+- Tool behaviour of the fixes (which RNG drives what): learnings.md "Tool
+  behaviour -- fix atom/swap / fix gcmc".
+(2026-10-18/19/27, Cu-AT-DISLOCS threads 07/08 and the RNG-bug audit. Merged 2026-11-02 (designer 2026-11-02-1453-designer-inbox-merge).)
+
+### 1.31 Local MC zones and counters around mobile defects (L55)
+
+A swap/MC region around a dislocation, GB or crack must follow the defect or
+cover the whole mobile interior (Cu decision 2026-10-14: whole interior,
+MC_NSWAP scaled to keep the attempts per atom). Fixed-axis count regions are
+labelled DIAGNOSTIC in the input comment and in every table that shows them.
+(2026-10-14, Cu-AT-DISLOCS 04 / Nb-Au 05. Merged 2026-11-02 (designer 2026-11-02-1453-designer-inbox-merge).)
+
+### 1.32 NPT stages that feed a reference box: `flip no`, reduced cells, tilt guard (L54)
+
+- `fix npt ... tri` (or any tilt DOF) whose mean box is reused: add `flip no`
+  (fix_modify / keyword), and write triclinic cells in reduced form.
+- Frenkel-Ladd templates abort if the NPT mean tilt differs from the read-in
+  tilt by > 0.5 A, or if dU/N at the first forward step differs from
+  <pe>_NPT - 1.5 kT by > 0.02 eV/atom.
+- Harvests run the reference-site check per run
+  (TURLO-REDO/34/check-fl-reference-sites.py) and refuse failing runs.
+(2026-11-01, TURLO-REDO 34 / Cu-AT-DISLOCS 06. Merged 2026-11-02 (designer 2026-11-02-1453-designer-inbox-merge).)
+
 ## 2. Rules from lessons.md
 
 This section references the canonical entries in `../lessons.md`. The
@@ -639,6 +693,10 @@ context when reading inputs.
 - **L31** — `%d`/`%i`/`%x` illegal inside `$(...)` (values are doubles) in both `print` and `fix print`; use `$(step)` or a float format (see §1.12). Corrects L30's discriminator.
 - **L48** — LAMMPS echoes each command to the log before its output; a `.log` harvest must not trust a bare `re.search` (see §1.20).
 - **L51** — No net momentum, ever: zero at every phase start, `fix momentum ... linear 1 1 1 rescale` guard, vcm monitored and gated, no angular zeroing under PBC (see §1.29).
+- **L52** — An MC random stream must differ between chunks and between MPI ranks (see §1.30; RNG guard style/shell.md 7e).
+- **L53** — A probe that skips a production branch proves nothing about it (PREFLIGHT_ONLY dry run, style/shell.md 7f).
+- **L54** — "COMPLETED + RESULT line" is not validity for thermodynamic integration (see §1.32).
+- **L55** — A local MC zone around a mobile defect must follow it (see §1.31).
 
 Remaining placeholder slots (still lost between sessions):
 **L11, L16** — see `../lessons.md` (shell-rule slots).
@@ -764,3 +822,9 @@ pilot runs it as part of pre-flight on every input. Manual review still
 required for §1.4 (MEAM element index), §1.6 (log line position),
 §1.7 (cadence sanity), §1.9 (version doc-check) — those are not purely
 grep-able.
+
+**Lint backlog (proposed, NOT yet implemented in lint-lammps-input.sh, 2026-11-02):**
+- `reset_timestep` after a live `fix ... print|ave/time|ave/chunk` (1.24 amended).
+- `v_X` / `${X}` / `$(v_X)` used after `unfix ID` when `X` wraps `f_ID` or `c_ID` (1.21 extension).
+- two-argument `max(`/`min(` in `variable ... equal|atom` (1.28).
+- `unfix <mcfix>` followed by `write_restart`, and literal seeds in chunk/restart-loop inputs (1.30).

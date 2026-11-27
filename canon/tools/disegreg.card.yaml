@@ -1,0 +1,45 @@
+id:            disegreg
+purpose:       shared, versioned analysis of solute segregation at dislocations (one code + one definition set for all projects of the dislocation defect-phases paper): distance to the DXA line, regions, line excess Gamma(R), short-range order, clusters, time averages with block errors, along-line spectrum, one tidy results table; Stage 4 across runs (uptake, McLean, hysteresis, bulk-control reference)
+owner:         external                  # the user's own package (repo DISLOC-SEGREGATION-ANALYSIS), public; card added 2026-11-27
+upstream:      github.com/__GH__/DISLOC-SEGREGATION-ANALYSIS  (Zenodo concept DOI 10.5281/zenodo.24513776); local clone <DEVEL_ROOT>/DISLOC-SEGREGATION-ANALYSIS
+
+run_where:     large-data->cluster      # Stage 1 (OVITO/DXA once per snapshot, ~19 s per 587k-atom snapshot on 4 cores) as a Slurm job array on cmmg; Stages 2-4, tables and plots also on the Mac
+
+exec:
+  mac:         "conda activate disegreg; disegreg {manifest template|manifest check|stage1|analyse|table|across|plot|slurm|version} ..."
+  cluster:     "/cmmc/ptmp/<CLUSTER_USER>/conda-envs/disegreg/bin/disegreg ...  (env from env-lock/disegreg-linux-64.txt, OVITO 3.17.2; set-up and job-array recipe: repo docs/CMMG.md). Stage 1 only inside a Slurm job (`disegreg slurm --dumps '<glob>' --out <name>.slurm` writes it)."
+
+inputs:        |
+  Stage 0: one manifest YAML per run, written by the PROJECT (`disegreg
+  manifest template`); `cell_type: bulk_control` needs `n_atoms` and
+  `swap_attempts_per_atom_per_step` (D2 section 15). Stage 1: quenched
+  LAMMPS snapshots (`*_quenched_step*.dump`) with one dissociated
+  dislocation. Stage 4 `--sites`: 0 K site-energy tables for McLean.
+  How projects instantiate it: repo docs/HOWTO_PROJECTS.md.
+
+outputs:       |
+  Per-run CSVs `<run>_gammaR_<SET>.csv` etc. (Stages 2+3), `disegreg table`
+  -> one tidy table across runs (e.g. all_D2.csv), `disegreg across` ->
+  stage4.csv, house-style plots (gamma | timeseries | delta | uptake |
+  regions | alongline). Every table carries the definition-set label and a
+  `status` column (definition | proposal).
+
+version:       0.2.0 (2026-11-27, git tag v0.2.0, Zenodo 10.5281/zenodo.24593811) -- definition set D2 rev. 3 (default); D1 rev. 4 via `--definitions D1` (= v0.1.x numbers)
+last_verified: 2026-11-27 against the repo README, CHANGELOG [0.2.0], docs/CMMG.md and disegreg/__init__.py (not a live run)
+
+gotchas:       |
+  - QUOTE EVERY NUMBER WITH ITS VERSION AND DEFINITION SET (D1 or D2), and
+    cite the version DOI. Since v0.2.0 projects quote D2 (HOWTO_PROJECTS,
+    2026-11-27). A D1 and a D2 table are not interchangeable even where the
+    numbers coincide: status labels and the Stage-4 rows differ.
+  - Rows labelled `x_bc_diagnostic` / role "diagnostic" (a bulk control that
+    was NOT accepted under D2 section 15, or < 100 solute atoms) are never
+    headline numbers. `domain_*` (P5) rows are `status = proposal`.
+  - A bulk control is accepted only with the run's dmu and T, last MD step
+    >= 0.95 x the run's, and swap rate within 10 % (D2 rev. 3: for EVERY
+    bulk control). The manifest must carry the fields or the reference falls
+    back to x_iso.
+  - Only io_ovito.py needs OVITO (pinned 3.17.2); the device VM cannot run
+    Stage 1 -- Mac conda env or cmmg.
+  - The folder <DEVEL_ROOT>/DISLOC-SEGREGATION-ANALYSIS-v0.2 next to the repo
+    is not the repo (folder == repo name rule); use the repo clone.

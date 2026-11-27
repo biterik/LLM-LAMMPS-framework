@@ -66,7 +66,7 @@ These are non-negotiable. They also live in `canon/learnings.md` and apply sessi
 
 1. **The LLM owns the write channel.** the user never types into project files — not project.md, not thread.md, not scripts, not anything. He speaks in chat; the pilot transcribes. He can read files anytime. Reactions like "atoms overlapped, try Anderson-Cottrell" get woven into thread.md by the pilot, not pasted in by the user.
 2. **Descriptive file names always.** No `dump.out`, no `run1/`, no `restart.data`. Every file gets a descriptive name. Pilot picks; the user shouldn't have to nag.
-3. **Cluster access is gated.** Sbatch is strict-A always: pilot prepares, the user runs in his terminal. Cluster *file operations* use the mount, with read-free / write-requires-the user-OK. The user never has to type a file into a thread.md, but he *does* execute every command that touches cluster state.
+3. **Cluster access is gated, by mode.** *Modes A/B (Mac pilot):* sbatch is strict-A always — pilot prepares, the user runs in his terminal; cluster file operations use the mount, read-free / write-requires-the user-OK. The user never has to type a file into a thread.md, but he *does* execute every command that touches cluster state. *Mode C (cluster pilot, §8.5, drafted 2026-11-01, not yet installed):* the pilot runs on the login node inside the user's own SSH session, writes freely inside the one project it holds, and submits only through the guards (`sbatch-guard`, `srun-guard`, `scancel-guard`), whose limits only the user changes. In every mode the agent never authenticates on its own: no keys, no tunnels, no ssh from the agent. (Mode C merged 2026-11-02, designer 2026-11-02-1453-designer-inbox-merge.)
 4. **Brainstorm mode is the default for new design questions.** Don't push for scoping or "what's v0?" until the user signals.
 5. **Plain files only.** YAML, markdown, JSON, parquet. No databases. LLM-agnostic substrate — any LLM (Claude, GPT, local) can read/write the same files. Cowork is the user's chosen driver, not a dependency. **Corollary:** ephemeral surfaces (Cowork task list, chat scratchpad, `/outputs/`) are not storage. Any lesson, decision, or note worth keeping lands in a plain file *the moment it surfaces*. Don't park substantive content for "later drain" — task lists do not persist between sessions. (Incident: 2026-05-29.)
 
@@ -701,6 +701,38 @@ The mount is a *window* on cluster storage, not a duplicate. If cluster TMP gets
 - POTENTIALS (`/cmmc/ptmp/<CLUSTER_USER>/POTENTIALS/`) is inside the mount on cmmg — pilot can verify potential files exist before submit.
 - `$HOME` / system modules / system potentials are reference-only — pilot trusts paths in submit scripts; failures fall to layer-2 mechanical fix.
 
+### 8.5 Mode C — cluster pilot (drafted 2026-11-01, not yet installed; merged 2026-11-02, designer 2026-11-02-1453-designer-inbox-merge)
+
+Code and recipes: `~/DEVEL/llm-cluster-pilot/` (README). On the cluster:
+`/cmmc/ptmp/<CLUSTER_USER>/.llm-pilot/` (mode 700) holds the kit, a read-only
+framework copy (`LLM-LAMMPS/`, canon without `local/`), Claude Code's config
+and binary, the audit log (`audit/<UTC-date>.jsonl`) and the kill switch
+(`STOP`).
+
+*Ownership.* `<project>/.pilot-holder` (`holder: mac|cmmg`, same file on both
+sides) names the side that holds the write channel. Only
+`handover-to-cluster.sh` / `handover-to-mac.sh`, run by the user on the Mac,
+change it. They move the definition tier (`--update`, newer files on the
+receiving side are never overwritten), copy the audit log to the Mac on the
+way back, and checksum-compare both copies. Together they replace the "fix
+lands on both sides" bookkeeping for that project.
+
+*Canon from the cluster.* The cluster copy of canon is read-only. The cluster
+pilot writes its session entry to `<project>/_sessions-from-cluster.md` and
+proposals (same schema as the inbox) to `<project>/_inbox-from-cluster.md`.
+The next Mac session merges them into SESSIONS.md and the inbox.
+
+*Precautions are reasonable, not verified.* Claude Code permission rules
+(`blockReadsOutsideWorkingDirectories`, edit denies outside the project) and
+a PreToolUse hook (blocks raw Slurm, MPI on the login node, ssh-family,
+credentials, persistence, other users' folders, writes outside the project).
+Both fail closed. Every tool call is logged. Python the agent runs is not
+inspected. Facts behind the design (2026-11-01): institute IT allows no
+remote access that bypasses MPCDF 2FA, installing is fine, agentic file work
+on PTMP is fine if scoped, automatic submission is fine with an eye on the
+cluster; api.anthropic.com reachable from the login node; tmux/screen
+present; bubblewrap absent (no Claude Code sandbox).
+
 ## 9. Workflow: opening a project
 
 1. The user starts a chat in a context that doesn't yet have a project folder.
@@ -1018,6 +1050,12 @@ Every session, at startup, performs the ritual codified in
    re-connect the folder) OR sshfs staleness (fix: remount) — classify by
    whether reads fail with a permission error, and never conclude the data
    is gone. Designer work may proceed without them; pilot work may not.
+   Mode C (§8.5): if the project's `.pilot-holder` says `holder: cmmg`, the
+   Mac pilot treats that project as read-only (it may read the cluster audit
+   log through the mount) and tells the user to run `handover-to-mac.sh` before
+   any write. On the cluster (`$CLUSTER_PILOT` = `cmmg`) step 0 is the check
+   that `.pilot-holder` says `cmmg`; the simulation folder is
+   `$PILOT_PROJECT`, so the user is not asked for it.
 
 1. Read `<REPO_ROOT>/SESSIONS.md` (active-sessions dashboard),
    resolved relative to this repo.

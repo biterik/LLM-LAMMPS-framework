@@ -48,10 +48,20 @@ subtools:      |
   lego-make-box [--no-wrap] [--pad=EPS] IN OUT
                 Ensure all atoms inside box: PBC-wrap, then expand if needed (never shrinks).
 
-version:       git HEAD 99cc406 (2026-04-19)
-last_verified: 2026-04-19 against repo <DEVEL_ROOT>/LEGO-TOOLS (README "Tool Reference")
+version:       git HEAD ad8a3c2 (2026-10-07)     # was 99cc406 (2026-04-19); since then: lego-dislo (own card) + examples/fcc-Ni-single-dislocation-pps
+last_verified: 2026-11-27 against repo <DEVEL_ROOT>/LEGO-TOOLS (git log 99cc406..ad8a3c2, README "Tool Reference" + "Examples"); the eight lego-* tools are unchanged in that range
 
 gotchas:       |
+  - lego-dislo (anisotropic elastic dislocation insertion, 2026-09-03) ships in
+    this repo but has its OWN card: canon/tools/lego-dislo.card.yaml.
+  - Single-dislocation cells with p p s boundaries: follow
+    examples/fcc-Ni-single-dislocation-pps (LEGO -> dcreator -> lego-cut ->
+    box correction -> LAMMPS; Lx' = L0 - b_e/2, y-offset +-b_s/2).
+    lego-change-box (header only) and LAMMPS `change_box xy` (wrong axis)
+    cannot make that correction (added 2026-10-07 to the repo, card 2026-11-27).
   - lego-pbc-wrap and lego-change-box are orthogonal-box only.
+  - Built coordinates "at 0" can be -1e-14 at production size: `lego-cut 0 L0`
+    deleted 15 atoms of a 570 720-atom chain (2026-10-07). Use -1e-6 as the
+    lower cut bound; wrap before any shear/tilt in gates. (Merged 2026-11-02 (designer 2026-11-02-1453-designer-inbox-merge))
   - Default output is lammps data even if input was dump/imd — set
     --out-format explicitly when you need to preserve the input format.

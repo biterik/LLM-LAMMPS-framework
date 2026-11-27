@@ -28,8 +28,8 @@ inputs:        |
 outputs:       |
   One converted file (OUTPUT). Descriptive name preserving meaning.
 
-version:       git HEAD 99cc406 (2026-04-19)     # same repo as lego-tools
-last_verified: 2026-04-19 against repo <DEVEL_ROOT>/LEGO-TOOLS (README "afc")
+version:       git HEAD ad8a3c2 (2026-10-07)     # same repo as lego-tools; afc itself unchanged since 99cc406 (2026-04-19)
+last_verified: 2026-11-27 against repo <DEVEL_ROOT>/LEGO-TOOLS (git log 99cc406..ad8a3c2: no afc changes)
 
 gotchas:       |
   - `-t` type map is REQUIRED when converting to CEL from a numeric-type

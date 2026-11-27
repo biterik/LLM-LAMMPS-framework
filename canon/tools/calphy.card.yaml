@@ -1,0 +1,56 @@
+id:            calphy
+purpose:       free energies from thermodynamic integration with LAMMPS (Frenkel-Ladd for solids, Uhlenbeck-Ford for liquids, reversible scaling over T); used for finite-T phase-diagram checks against our own Frenkel-Ladd harvests and semi-grand-canonical Monte Carlo
+owner:         external                  # third-party package; card added 2026-11-27 from inbox 2026-11-25/26
+upstream:      github.com/ICAMS/calphy  (PyPI: calphy)
+
+run_where:     cluster                  # every calculation is a sequence of LAMMPS MD segments: only inside a Slurm job
+
+exec:
+  mac:         "—  (input preparation / harvest only)"
+  cluster:     |
+    venv under PTMP: /cmmc/ptmp/<CLUSTER_USER>/venvs/calphy-2.3.1 (set-up script:
+    <SIM_ROOT>/Cu-AT-DISLOCS-Ni-EAM-MEAM-ACE/13_FINITE-T-PHASE-DIAGRAM-CALPHY-AND-SGC/setup-calphy-env_cmmg.sh).
+    Inside the sbatch script, one calculation at a time in the FOREGROUND:
+      calphy_kernel -i <calphy_input>.yaml -k <k> > calphy_kernel_<k>.out 2> calphy_kernel_<k>.err
+    with `mpi_executable: <run dir>/srun-np-wrapper.sh` in the input.
+    Working pattern (renderer, wrapper, harvest): thread 13 above,
+    render-thread13-validate.py / render-thread13-calphy-ts.py.
+
+inputs:        |
+  calphy YAML input: `element`, `mass`, `calculations:` list (mode fe / ts,
+  temperature, pressure, `lattice:` = a LAMMPS data file of the FULL
+  supercell, reference phase); md / queue / tolerance blocks go INSIDE each
+  calculation; `pair_style`/`pair_coeff` as LAMMPS lines.
+
+outputs:       |
+  One folder per calculation (mode-lattice-T-P) with calphy.log, report.yaml
+  (free energy per atom), ts / reversible-scaling .dat. Our harvest scripts
+  (harvest-calphy-*.py) convert to the configurational free energy.
+
+version:       2.3.1 (cmmg venv, 2026-11-25)
+last_verified: 2026-11-26 in use (Cu-AT-DISLOCS thread 13 validation runs, M5 VM + cmmg); not --help-verified
+
+gotchas:       |
+  - `repeat:` is SILENTLY IGNORED when `lattice:` is a LAMMPS data file: you
+    get the 4-atom cell, and the pressure never converges ("Pressure did not
+    converge after MD runs"). Build the supercell data file yourself
+    (thread 13 make-supercell-lammps-data.py).
+  - `calphy -i` with `scheduler: local` only BACKGROUNDS calphy_kernel and
+    returns, so inside sbatch the job ends and kills the calculation. Use the
+    foreground `calphy_kernel -i <in> -k <k>` loop.
+  - calphy launches LAMMPS as `<mpi_executable> -np N lmp ...`; srun does not
+    know `-np` -> srun-np-wrapper.sh translates it to `srun --ntasks N
+    --cpu-bind=cores`. Used only inside a Slurm job.
+  - calphy reports the FULL free energy including 3 kT ln(Lambda) (momentum
+    part, Lambda = thermal de Broglie wavelength); our Frenkel-Ladd harvests and
+    SGC-MC are CONFIGURATIONAL. Mixing them shifted a Ni-Cu dmu_coex by 3 meV
+    (0.12 kT). Convert in the harvest, and say which one a table holds.
+  - md / queue / tolerance blocks belong inside each calculation, not at the
+    top level (silently not applied otherwise).
+  - 2.3.1 validates the element order by reading element-like tokens off
+    pair_coeff: a MEAM line (`library Ni Cu param Ni Cu`) yields
+    [Ni, Cu, Ni, Cu] and is rejected. Work-around: pass the parameter file and
+    the second element list as LAMMPS variables,
+    `md: {cmdargs: '-var MEAMPAR <file> -var EL1 Ni -var EL2 Cu'}`, so LAMMPS
+    expands the line (addendum 2026-11-26).
+  - venv under PTMP only (CLAUDE.md: never install into cluster $HOME).

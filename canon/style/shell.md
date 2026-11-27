@@ -129,6 +129,7 @@ pace pair style when substituted, walltime calibration, the notification mail (t
 - **L16** — `set -euo pipefail` + file-existence pre-flight in every submit script.
 - **L17** — zstd default; `-19` for mile-pebble curation (§2).
 - **L21** — always explicit SSH user (§1).
+- **L52 / L53** — RNG guard and PREFLIGHT_ONLY dry run (§7e, §7f).
 
 (No remaining placeholder slots — L11 and L16 reconstructed from
 transcript on 2026-05-30, see lessons.md numbering notes.)
@@ -215,3 +216,90 @@ It sends STARTED at arm time and exactly one of COMPLETED / FAILED
   `SLURM_CLUSTER_NAME`, which on cmmg is `cmmc`; a mail therefore reads
   `cmmc / s.cmmg`. Expected, not a bug -- but the same class as L42: our
   key for a machine is not the machine's name for itself.
+
+## 7. Submit-script and renderer guards (2026-10/11 campaign; Merged 2026-11-02 (designer 2026-11-02-1453-designer-inbox-merge))
+
+### 7a. After a `cd`, every path is absolute
+Every path a submit script uses after `cd "$RUN_DIR"` is anchored at
+`"$SLURM_SUBMIT_DIR"` or copied into the run dir before the `cd`; a pre-flight
+`[[ -r file ]]` on a relative path proves nothing once the script changes
+directory (Cu-AT-DISLOCS 04 probes 22960372-75, four jobs dead in 1 s).
+Lint candidate: in a script containing `cd "`, a later relative path passed to
+python / srun / `-in` = FAIL.
+
+### 7b. Resumable scripts lock their run dir; hand-offs say "paste ONCE"
+A submit script that continues from a restart in a shared run dir takes an
+exclusive lock right after `mkdir -p "$RUN_DIR"`:
+```bash
+exec 9>"$RUN_DIR/.run.lock"; flock -n 9 || { echo "another job already owns $RUN_DIR" >&2; exit 3; }
+```
+A duplicate then dies in 1 s instead of writing the same restart / stream /
+dumps concurrently (Nb-Au 05, 2026-10-13: two submit loops pasted twice).
+Every hand-off with a submit loop says "paste ONCE" and gives the `squeue`
+line with the expected job count. Lint: `canon/templates/lint-submit-lock.sh
+<submit.slurm|renderer.py>` (restart + `cd "$..."` without `flock` = FAIL;
+implemented 2026-11-27). Run it on every renderer before it renders, not only on
+its output.
+
+**The hand-off guards against double submission itself** (added 2026-11-27,
+designer 2026-11-27-1600-designer-inbox-and-tool-cards, from inbox 2026-11-21):
+the lock only stops the duplicate once it starts; the queued duplicate still
+costs a slot and a confusing `.out`. Every sbatch line for a resumable or seeded
+run in a hand-off is wrapped with an exact-name check (7c):
+```bash
+squeue -h -u $USER -n <job-name> -o %i | grep -q . && echo "<job-name> already queued/running -- not submitted" || sbatch <script>
+```
+Where it bit: Cu-AT-DISLOCS 07 Lee-Shim -0.05 kT, 2026-11-21 -- the user ran the
+hand-off block on his own, then again on the session's request 25 min later;
+render-thread07.py predates 7b, so the queued copy would have run concurrently
+in the same run dir. Caught only because the user pasted `squeue`.
+Renderers still failing the lint on 2026-11-27 (a pilot-side to-do for their
+projects, NOT yet patched): Cu-AT-DISLOCS 04 render-thread04.py and 07
+render-thread07.py, Nb-Au 05 render-thread05.py, TURLO-REDO 50
+render-thread50.py.
+
+### 7c. "Already submitted" checks: exact names, one pattern per test
+- Never `ls "$name"*.out`: it matches the probe's own `"$name".probe.out`
+  (TURLO-REDO, 2026-10-29: all 18 productions skipped). Use
+  `compgen -G "$name.out" || compgen -G "$name-[0-9]*.out"` plus an exact
+  `squeue --me -h -o %j | grep -qx "$name"`.
+- Never use multi-operand `ls a b` as an existence test (non-zero if ANY
+  operand is missing).
+- Probe helpers refuse to submit a probe when the production `.out` already
+  exists (TURLO-REDO, 2026-10-17: 18 redundant probe tasks would have
+  rewritten finished structures).
+
+### 7d. Renderers refuse non-finite parameters -- probes included
+Every renderer asserts that every number it writes into an input or script is
+finite and skips (or stops on) a row that is not (Cu-AT-DISLOCS 07,
+2026-10-29: a `nan` lattice parameter from an unharvested row killed the ACE
+probe 22994186 in cell preparation).
+
+### 7e. RNG-BUG GUARD in every MC submit script (L52)
+Any submit script whose input contains a non-comment `fix ... atom/swap` or
+`fix ... gcmc` line runs only with a per-rank-seeded binary:
+```bash
+module purge; module load gcc/13 impi/2021.16; export OMP_NUM_THREADS=1
+LMP_BIN="${LMP_BIN:-/u/$USER/bin/lmp_mcsites_v13_cmmg}"
+if grep -qE '^[^#]*(atom/swap|fix +[^ ]+ +[^ ]+ +gcmc)' "$CHUNK_IN"; then
+  case "$(basename "$LMP_BIN")" in
+    lmp_mcsites_v13_cmmg|lmp_cmmg_22Jul2025u3_atomswap-rankseed) echo "RNG guard OK: $LMP_BIN" ;;
+    *) echo "RNG-BUG GUARD: $CHUNK_IN uses atom/swap or gcmc but LMP_BIN=$LMP_BIN is not a per-rank-seeded build" >&2; exit 1 ;;
+  esac
+fi
+grep -q '^variable *SEED equal' "$CHUNK_IN" || { echo "RNG-BUG GUARD: no per-chunk SEED line" >&2; exit 1; }   # chunked runs only
+```
+The module `lmp`, `*_v12_*` and `*fork24da74*` are refused. Lint candidate
+(lint-submit): an MC input run with any other binary = FAIL.
+
+### 7f. `PREFLIGHT_ONLY=1` dry run of every production script (L53)
+Every submit template honours `PREFLIGHT_ONLY=1`: run all input / file /
+guard / continuation checks, print `PREFLIGHT OK <script>`, exit 0 before
+`mkdir`/`srun`. A production hand-off first runs it for ALL scripts on the
+login node (seconds, no queue):
+```bash
+for s in /abs/path/submit-*.slurm; do PREFLIGHT_ONLY=1 bash "$s" || echo "PREFLIGHT FAIL $s"; done
+```
+and ends with a check within ~10 min of the expected start (`sacct` State +
+the `.err`). When an invalidation retires run dirs, grep every renderer for
+paths into them the same day.

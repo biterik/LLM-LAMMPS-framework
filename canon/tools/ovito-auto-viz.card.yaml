@@ -1,0 +1,55 @@
+id:            ovito-auto-viz
+purpose:       render LAMMPS dumps/data into publication-quality, self-labelling images, comparison grids, movies or ready-to-open OVITO sessions from a ~20-line YAML viz card (CLI `ovzm`); DXA labels (b, xi, character), tripods and colourbars are computed from the data; provenance is embedded in the PNG
+owner:         external                  # the user's own package, public, on PyPI; card added 2026-11-27
+upstream:      github.com/__GH__/ovito-auto-viz   (PyPI: ovito-auto-viz; Zenodo 10.5281/zenodo.21796154); local clone <DEVEL_ROOT>/ovito-auto-viz
+
+run_where:     mac                      # also cmmg (inside a Slurm job) for many/large frames; NOT the Cowork device VM
+
+exec:
+  mac:         "ovzm {render|grid|session|import|info|prov|validate|schema} <card.yaml|file> -- in the user's conda env on the Mac, or in the disposable cloud sandbox (pip install ovito-auto-viz)"
+  cluster:     "ovzm render <card.yaml> inside a Slurm job, from a venv/conda env under PTMP (cmmg: /cmmc/ptmp/<CLUSTER_USER>/conda-envs/ovito_env has OVITO; install ovito-auto-viz there with pip --no-cache-dir). Never on a login node, never into $HOME. ovito >= 3.16 on Linux needs a Vulkan driver (mesa lavapipe); without it: pip install 'ovito<3.16'."
+
+inputs:        |
+  A viz card (YAML; schema: `ovzm schema`, docs/SCHEMA.md) naming the input
+  dump/data file, presets (`extends: dxa-standard` = PTM + DXA + auto labels),
+  `crystal: {x, y, z, lattice}` (or `crystal: auto` for x-101_y1-21_z111
+  file names), `view`, `atoms`, `pipeline`, `annotate`, `grains`, `grid`,
+  `output`. Creator attribution is mandatory (`--ask` once, or project
+  ovzm-project.yaml).
+
+outputs:       |
+  `<input>__<card-name>.png` + `.prov.yaml` sidecar (provenance also
+  embedded in the PNG; `ovzm prov fig.png` prints it); `ovzm grid` one
+  labelled grid; `ovzm session` a `.ovito` file. Card names must be
+  descriptive (hard rule 2: no default file names).
+
+version:       0.4.2 (PyPI, git tag v0.4.2, HEAD 60aa157 2026-09-24)
+last_verified: 2026-11-27 against the repo README, docs/SCHEMA.md, CLAUDE.md and pyproject (not a live render)
+
+gotchas:       |
+  - FIGURE RULES (canon/preferences.md "Plot defaults"): every card that shows
+    a dislocation carries a `crystal:` block, so the Miller tripod and the DXA
+    labels give the crystallography (axes, xi, b of full and partials, with
+    signs). OVITO's DXA uses the LH/SF (left-hand start-finish) convention and
+    fixes b relative to the line sense it chose: flipping xi flips b. If the
+    frame is not known from the builder, compute it from PTM orientations
+    (preferences.md, lattice_frame.py recipe) or ASK.
+  - LOCAL PATCHES exist for three gaps in 0.4.2 (found 2026-11-21, TURLO-REDO
+    deck; diff <SIM_ROOT>/TURLO-REDO/50_TURLO-METHOD-VS-OURS-CU-ZR/ANALYSIS-FINAL-2NS/OVITO-TR-COLOURS/ovzm-0.4.2_local-patches_2026-11-21.diff;
+    upstreaming task: <DEVEL_ROOT>/ovito-auto-viz/docs/TASK-v0.4.3-ptm-structures-view-fov-tripod-font.md):
+      (1) `ptm` cannot enable extra templates (ico is off by default) -> patched key `ptm: {structures: [ico]}`;
+      (2) `view.zoom` is relative to zoom_all(), which was NOT reproducible between
+          renders of the same card (field 43 vs 95 A) -> patched key `view.fov`
+          (absolute half-height, A). Needed whenever a figure must match a scale;
+      (3) tripod labels ~10 pt when a 1500-px render fills a third of a slide ->
+          patched key `annotate.tripod_font_size` (OVITO relative unit, default 0.4) + white outline.
+    Cards using these keys fail `ovzm validate` on stock 0.4.2.
+  - With `ptm` before `dxa` (the dxa-standard order) DXA overwrites "Structure
+    Type", so `structure_colors` for types DXA does not know (ico) never show
+    -> put `dxa` first when PTM colours matter.
+  - The Cowork device VM (aarch64 Linux, no OVITO wheel) cannot run ovzm:
+    render in the cloud sandbox, on the Mac, or on cmmg (environments.md).
+  - Apple silicon: ovito 3.16.1 wheel fails to import (libospray.3.2.0.dylib);
+    pin ovito==3.15.5 or add the symlink from the README.
+  - Renders are not covered by the matplotlib figure checker
+    (canon/templates/figstyle_check.py): check the slide/page at 100 dpi.

@@ -45,8 +45,9 @@ reference_docs:
   GRACE.md:           "GRACE ML-potential specifics"
   STATUS.md:          "current build status + gotchas per machine"
 
-version:       "LAMMPS stable_22Jul2025_update4"
-last_verified: 2026-07-28 against the repo README + build scripts (not a live run)
+version:       "LAMMPS stable_22Jul2025_update4"; repo HEAD 5586ea5 (2026-10-27), tags mcsites-kit-v1.1 (+ mc-sites v1.3 patches)
+last_verified: 2026-11-27 against the repo git log + folder listing (atomswap-rankseed-build/, mcsites-cluster-build/); binaries and
+               CURRENT markers are in canon/clusters.yaml + canon/environments.md (v13 = lmp_mcsites_v13_cmmg CURRENT since 2026-11-02)
 
 gotchas:       |
   - Build on a login node, run ONLY in a Slurm job. See clusters.yaml
@@ -60,6 +61,12 @@ gotchas:       |
   - The GPU implementation of the mc-sites kit is marked NOT YET VALIDATED
     in the repo README (commit 4cbc2ce). Do not present GPU mc-sites
     numbers as verified.
+  - fix atom/swap / fix gcmc per-rank RNG bug (L52; lammps/lammps#5269):
+    the repo holds the upstream patch and the cmmg A/B build kit
+    (atomswap-rankseed-build/, verified 2026-10-20) -> binary
+    lmp_cmmg_22Jul2025u3_atomswap-rankseed (A/B only, clusters.yaml), and the
+    mc-sites v1.3 patch series behind lmp_mcsites_v13_cmmg (CURRENT). Any MC
+    submit script carries the RNG-BUG GUARD (style/shell.md 7e).
   - viper is TWO clusters (CPU and GPU) with separate scratch filesystems
     (/viper/ptmp1 vs /viper/ptmp2). Picking the wrong one silently writes
     to the wrong side.

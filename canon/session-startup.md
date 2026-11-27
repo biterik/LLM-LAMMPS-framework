@@ -128,6 +128,11 @@ discipline):
 - listings empty or inconsistent between calls with NO permission error,
   exact-path reads often still working → this is L15 staleness. Ask the user to
   **remount** (`command_example` in `canon/clusters.yaml`).
+- reads work, but `mkdir` / writes fail with `Operation not permitted` (and
+  `rm` in connected Mac folders is refused) → the SESSION is read-only on the
+  mount (cloud session). Not a fault to fix: author on the Mac-side tree and
+  hand the user one rsync (learnings.md "A cloud session can be read-only on the
+  cluster mount"; Merged 2026-11-02 (designer 2026-11-02-1453-designer-inbox-merge)).
 
 Both can be live at once (observed 2026-08-20). Either way, do not conclude
 the data is gone: a flaky mount has twice been misread as data loss
